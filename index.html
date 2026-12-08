@@ -12,24 +12,24 @@
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
 </head>
 <body>
-<header><h1>☎ Phone</h1><p>Chiamate vocali via Internet</p></header>
+<header><h1>☎ Phone</h1><p>Chiamate vocali e video via Internet</p></header>
 <main>
 <section class="card" id="profile">
 <h2>Il mio profilo</h2>
 <div class="row"><input class="grow" id="myName" maxlength="60" placeholder="Il tuo nome" aria-label="Il tuo nome" autocomplete="nickname"><button id="activate">Attiva</button></div>
 <div id="status" role="status" aria-live="polite">Inserisci il tuo nome per iniziare.</div>
-<div class="row"><button id="share" class="secondary" disabled>Condividi il mio contatto</button><button id="sound" class="secondary">Attiva suoneria</button></div>
+<div class="row"><button id="share" class="secondary" disabled>Condividi il mio contatto</button><button id="sound" class="secondary">Attiva suoneria</button><button id="pushBtn" class="secondary">Notifiche chiamate</button></div>
 <div id="shareResult" class="notice small" role="status"></div>
 <input id="shareFallback" hidden readonly aria-label="Link del mio contatto">
 </section>
 <section class="card" id="callCard" hidden aria-live="polite">
 <div id="callAvatar" class="avatar">☎</div>
 <h2 id="callTitle"></h2><p id="callStatus"></p><p id="clock" hidden>00:00</p>
-<div id="actions" class="row">
+<div id="videoPanel" hidden style="position:relative;background:#10221f;border-radius:16px;overflow:hidden;min-height:180px"><video id="remoteVideo" autoplay playsinline style="width:100%;display:block;max-height:65vh;object-fit:contain"></video><video id="localVideo" autoplay muted playsinline style="position:absolute;right:9px;bottom:9px;width:28%;border-radius:9px;background:#243630"></video></div><div id="actions" class="row">
 <button id="accept" hidden>✓ Rispondi</button>
 <button id="decline" class="danger" hidden>Rifiuta</button>
 <button id="mute" class="secondary" hidden>Microfono OFF</button>
-<button id="hangup" class="danger" hidden>Chiudi</button>
+<button id="camera" class="secondary" hidden>Video OFF</button><button id="hangup" class="danger" hidden>Chiudi</button>
 <button id="playAudio" class="secondary" hidden>Attiva audio</button>
 </div>
 <button id="saveCaller" class="secondary" hidden style="margin-top:12px">Aggiungi alla rubrica</button>
@@ -43,9 +43,11 @@
 <button id="addContact" style="margin-top:10px">Salva contatto</button><div id="addResult" class="notice small" role="status"></div>
 </details>
 </section>
-<p class="small">Per ricevere chiamate lascia Phone aperto e connesso. Non è un servizio telefonico di emergenza. La rubrica e il profilo sono salvati in questo browser. L’identità del chiamante non è verificata da un account: accetta solo contatti riconosciuti.</p>
+<p class="small">Per ricevere chiamate lascia Phone aperto e connesso oppure attiva le notifiche, se il servizio push è configurato. Non è un servizio telefonico di emergenza. La rubrica e il profilo sono salvati in questo browser. L’identità del chiamante non è verificata da un account: accetta solo contatti riconosciuti.</p>
 <audio id="remote" autoplay playsinline></audio>
 </main>
+<script src="phone-config.js"></script>
+<script src="phone-push.js"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -65,7 +67,7 @@ $('myName').value=profile.name||'';
 function status(msg,error=false){$('status').textContent=msg;$('status').className=error?'error':ready?'ready':''}
 function setReady(value){ready=value;$('share').disabled=!ready;$('activate').textContent=ready?'Salva':'Attiva';renderContacts()}
 function lookup(id){return contacts.find(c=>c.id===id)}
-function remember(id,name){if(!validId(id)||id===profile.id)throw Error('Contatto non valido o tuo stesso profilo.');name=cleanName(name)||'Contatto';const old=lookup(id);if(old)old.name=name;else contacts.push({id,name});store('contacts',contacts);renderContacts()}
+function remember(id,name){if(!validId(id)||id===profile.id)throw Error('Contatto non valido o tuo stesso profilo.');name=cleanName(name)||'Contatto';const old=lookup(id);if(old)old.name=name;else contacts.push({id,name});store('contacts',contacts);renderContacts();syncPush()}
 function renderContacts(){
  const list=$('contacts');list.replaceChildren();
  if(!contacts.length){const p=document.createElement('p');p.className='small';p.textContent='Nessun contatto. Condividi il tuo link oppure aggiungine uno ricevuto.';list.append(p);return}
@@ -73,9 +75,9 @@ function renderContacts(){
   const row=document.createElement('div');row.className='contact';
   const avatar=document.createElement('div');avatar.className='avatar';avatar.textContent=c.name[0].toUpperCase();
   const info=document.createElement('div');info.className='grow';const strong=document.createElement('strong');strong.textContent=c.name;info.append(strong);
-  const call=document.createElement('button');call.textContent='☎ Chiama';call.disabled=!ready||!!current;call.addEventListener('click',()=>outgoing(c));
-  const remove=document.createElement('button');remove.className='remove';remove.textContent='✕';remove.setAttribute('aria-label','Rimuovi '+c.name);remove.disabled=!!current;remove.onclick=()=>{if(confirm('Rimuovere '+c.name+' dalla rubrica?')){contacts=contacts.filter(x=>x.id!==c.id);store('contacts',contacts);renderContacts()}};
-  row.append(avatar,info,call,remove);list.append(row);
+  const call=document.createElement('button');call.textContent='☎ Chiama';call.disabled=!ready||!!current;call.addEventListener('click',()=>outgoing(c,false));const video=document.createElement("button");video.textContent="▣ Video";video.setAttribute("aria-label","Videochiama "+c.name);video.className="secondary";video.disabled=!ready||!!current;video.onclick=()=>outgoing(c,true);
+  const remove=document.createElement('button');remove.className='remove';remove.textContent='✕';remove.setAttribute('aria-label','Rimuovi '+c.name);remove.disabled=!!current;remove.onclick=()=>{if(confirm('Rimuovere '+c.name+' dalla rubrica?')){contacts=contacts.filter(x=>x.id!==c.id);store('contacts',contacts);renderContacts();syncPush()}};
+  row.append(avatar,info,call,video,remove);list.append(row);
  }
 }
 function ownLink(){const u=new URL(location.href);u.search='';u.hash=new URLSearchParams({contatto:profile.id,nome:profile.name}).toString();return u.href}
@@ -93,7 +95,7 @@ function stopRing(){clearInterval(ringTimer);ringTimer=0;try{navigator.vibrate?.
 $('sound').onclick=async()=>{unlockSound();try{if(ctx)await ctx.resume();ringOnce();$('shareResult').textContent=ctx?.state==='running'?'Suoneria attivata.':'Suoneria non disponibile in questo browser.'}catch(e){$('shareResult').textContent='Suoneria non disponibile.'}};
 function activate(){
  const name=cleanName($('myName').value);if(!name){$('myName').focus();status('Inserisci il tuo nome.',true);return}
- profile.name=name;store('profile',profile);unlockSound();
+ profile.name=name;store('profile',profile);unlockSound();syncPush();
  if(peer&&!peer.destroyed&&peer.open){setReady(true);status('Connesso · pronto a chiamare e ricevere');return}
  connectPeer();
 }
@@ -104,14 +106,14 @@ function connectPeer(){
  if(peer&&!peer.destroyed){if(peer.disconnected){try{peer.reconnect()}catch(e){status('Riconnessione non riuscita. Riprova con Attiva.',true)}}return}
  setReady(false);status('Connessione al servizio di chiamata…');
  const p=new Peer(profile.id,{debug:0});peer=p;
- p.on('open',()=>{if(peer!==p)return;setReady(true);status('Connesso · pronto a chiamare e ricevere')});
+ p.on('open',()=>{if(peer!==p)return;setReady(true);status('Connesso · pronto a chiamare e ricevere');syncPush()});
  p.on('connection',dc=>incomingControl(dc));
  p.on('call',m=>incomingMedia(m));
  p.on('disconnected',()=>{if(peer!==p)return;setReady(false);status('Collegamento al servizio interrotto. Riconnessione…');clearTimeout(reconnectTimer);reconnectTimer=setTimeout(()=>{if(peer===p&&!p.destroyed&&p.disconnected&&navigator.onLine){try{p.reconnect()}catch(e){status('Premi Attiva per riconnetterti.',true)}}},1800)});
  p.on('close',()=>{if(peer!==p)return;setReady(false);if(current)finish(current,'Chiamata interrotta.');status('Servizio disconnesso. Premi Attiva per riprovare.',true)});
  p.on('error',e=>{
   if(peer!==p)return;
-  if(e.type==='peer-unavailable'){if(current?.direction==='out')finish(current,'Contatto non raggiungibile. Deve avere Phone aperto.');return}
+  if(e.type==='peer-unavailable'){if(current?.direction==='out'){const c=current;if(c.phase==='connecting'&&c.waking)retryContact(c);else finish(c,'Contatto non raggiungibile. Deve avere Phone aperto o le notifiche attive.')}return}
   if(e.type==='unavailable-id'){setReady(false);status('Profilo già attivo in un’altra scheda o sessione. Chiudila e riprova.',true);if(current)finish(current,'Profilo non disponibile.');if(!p.destroyed)p.destroy();setReady(false);status('Profilo già attivo in un’altra scheda o sessione. Chiudila e riprova.',true);return}
   if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'||e.type==='socket-closed'){setReady(false);status('Servizio di chiamata non raggiungibile. Premi Attiva per riprovare.',true);return}
   if(current)finish(current,'Errore di collegamento: '+e.type);
@@ -122,38 +124,56 @@ window.addEventListener('online',()=>{if(profile.name&&!ready){if(peer&&!peer.de
 window.addEventListener('offline',()=>{setReady(false);status('Connessione Internet assente.',true);if(current)finish(current,'Connessione Internet interrotta.')});
 function showCall(c,phase,msg){
  if(current!==c)return;c.phase=phase;$('callCard').hidden=false;$('callTitle').textContent=c.name;$('callAvatar').textContent=c.name[0]?.toUpperCase()||'☎';$('callStatus').textContent=msg;
- $('accept').hidden=phase!=='incoming';$('decline').hidden=phase!=='incoming';$('hangup').hidden=phase==='incoming'||phase==='ended';$('mute').hidden=phase!=='active';$('clock').hidden=phase!=='active';$('saveCaller').hidden=c.direction!=='in'||!!lookup(c.id)||phase==='ended';$('playAudio').hidden=true;$('mute').textContent=c.muted?'Microfono ON':'Microfono OFF';renderContacts();
+ $('accept').hidden=phase!=='incoming';$('decline').hidden=phase!=='incoming';$('hangup').hidden=phase==='incoming'||phase==='ended';$('mute').hidden=phase!=='active';$('camera').hidden=phase!=='active'||!c.video;$('videoPanel').hidden=!(c.video&&['media','active','accepting','connecting','ringing'].includes(phase));$('clock').hidden=phase!=='active';$('saveCaller').hidden=c.direction!=='in'||!!lookup(c.id)||phase==='ended';$('playAudio').hidden=true;$('mute').textContent=c.muted?'Microfono ON':'Microfono OFF';renderContacts();
 }
-function newCall(id,name,direction,dc=null){const c={id,name:cleanName(name)||'Contatto sconosciuto',direction,dc,media:null,stream:null,phase:'starting',muted:false,timer:0,ticker:0,started:0};current=c;renderContacts();return c}
+function newCall(id,name,direction,dc=null,video=false){const c={id,name:cleanName(name)||'Contatto sconosciuto',direction,dc,video,media:null,stream:null,phase:'starting',muted:false,timer:0,ticker:0,retry:0,started:0};current=c;renderContacts();return c}
 function timeout(c,ms,message){clearTimeout(c.timer);c.timer=setTimeout(()=>{if(current===c)finish(c,message,'end')},ms)}
 function send(c,data){try{if(c.dc?.open){c.dc.send(data);return true}}catch(e){}return false}
 function finish(c,message,signal=null){
  if(current!==c)return;
  if(signal)send(c,{type:signal});
- current=null;clearTimeout(c.timer);clearInterval(c.ticker);stopRing();
+ current=null;clearTimeout(c.timer);clearTimeout(c.retry);clearInterval(c.ticker);stopRing();
  if(c.stream)c.stream.getTracks().forEach(t=>t.stop());if(c.media)try{c.media.close()}catch(e){}
  if(c.dc){const dc=c.dc;if(signal&&dc.open)setTimeout(()=>{try{dc.close()}catch(e){}},250);else try{dc.close()}catch(e){}}
- $('remote').pause();$('remote').srcObject=null;$('clock').hidden=true;$('accept').hidden=true;$('decline').hidden=true;$('hangup').hidden=true;$('mute').hidden=true;$('playAudio').hidden=true;$('saveCaller').hidden=true;$('callStatus').textContent=message;
+ $('remote').pause();$('remote').srcObject=null;$('remoteVideo').srcObject=null;$('localVideo').srcObject=null;$('videoPanel').hidden=true;$('camera').hidden=true;$('camera').textContent='Video OFF';$('clock').hidden=true;$('accept').hidden=true;$('decline').hidden=true;$('hangup').hidden=true;$('mute').hidden=true;$('playAudio').hidden=true;$('saveCaller').hidden=true;$('callStatus').textContent=message;
  renderContacts();setTimeout(()=>{if(!current)$('callCard').hidden=true},4500);
 }
 async function mic(c){
  if(!navigator.mediaDevices?.getUserMedia)throw Error('Microfono non disponibile. Apri Phone con HTTPS.');
- const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
- if(current!==c){s.getTracks().forEach(t=>t.stop());return null}c.stream=s;return s;
+ const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:c.video?{facingMode:'user',width:{ideal:640},height:{ideal:480}}:false});
+ if(current!==c){s.getTracks().forEach(t=>t.stop());return null}c.stream=s;if(c.video){$('localVideo').srcObject=s;$('localVideo').play().catch(()=>{})}return s;
 }
-async function outgoing(contact){
+async function outgoing(contact,video=false){
  if(!ready||current)return;unlockSound();
- const c=newCall(contact.id,contact.name,'out');showCall(c,'starting','Richiesta di accesso al microfono…');timeout(c,55000,'Chiamata non completata.');
+ const c=newCall(contact.id,contact.name,'out',null,video);showCall(c,'starting','Richiesta di accesso al microfono…');timeout(c,55000,'Chiamata non completata.');
  try{
   if(!await mic(c))return;
   showCall(c,'connecting','Sto contattando '+c.name+'…');
+  c.waking=false;
+  try{c.waking=await window.PhonePush?.wake(profile,contacts,c.id,c.video)||false}catch(e){}
+  if(current!==c)return;
+  c.deadline=Date.now()+(c.waking?90000:20000);
+  timeout(c,c.waking?90000:20000,'Contatto non raggiungibile o nessuna risposta.');
+  connectContact(c);
+ }catch(e){if(current===c)finish(c,'Impossibile chiamare: '+(e.message||e.name),'end')}
+}
+function retryContact(c){
+ if(current!==c||c.phase!=='connecting')return;
+ if(Date.now()>c.deadline){finish(c,'Nessuna risposta.');return}
+ if(c.retry)return;
+ const old=c.dc;c.dc=null;if(old)try{old.close()}catch(e){}
+ c.retry=setTimeout(()=>{c.retry=0;connectContact(c)},2500);
+}
+function connectContact(c){
+ if(current!==c||c.phase!=='connecting')return;
+ try{
   c.dc=peer.connect(c.id,{reliable:true,metadata:{app:'gs-phone-v2'}});
   if(!c.dc)throw Error('Connessione non disponibile.');
-  wireControl(c);
-  const invite=()=>{if(current!==c||c.phase!=='connecting')return;showCall(c,'ringing','Chiamata in corso…');send(c,{type:'invite',name:profile.name});timeout(c,45000,'Nessuna risposta.')};
-  c.dc.on('open',invite);if(c.dc.open)invite();
-  timeout(c,20000,'Contatto non raggiungibile. Verifica che Phone sia aperto.');
- }catch(e){if(current===c)finish(c,'Impossibile chiamare: '+(e.message||e.name),'end')}
+  const dc=c.dc;wireControl(c);
+  const invite=()=>{if(current!==c||c.dc!==dc||c.phase!=='connecting')return;showCall(c,'ringing',c.video?'Videochiamata in corso…':'Chiamata in corso…');send(c,{type:'invite',name:profile.name,video:c.video});timeout(c,45000,'Nessuna risposta.')};
+  dc.on('open',invite);if(dc.open)invite();
+  if(c.waking){clearTimeout(c.retry);c.retry=setTimeout(()=>{c.retry=0;if(current===c&&c.phase==='connecting'&&c.dc===dc&&!dc.open)retryContact(c)},6500)}
+ }catch(e){if(c.waking)retryContact(c);else finish(c,'Connessione non disponibile.')}
 }
 function incomingControl(dc){
  if(dc.metadata?.app!=='gs-phone-v2'||!validId(dc.peer)||dc.peer===profile.id){dc.close();return}
@@ -161,13 +181,14 @@ function incomingControl(dc){
  const c=newCall(dc.peer,lookup(dc.peer)?.name||'Contatto sconosciuto','in',dc);wireControl(c);timeout(c,12000,'Richiesta scaduta.');
 }
 function wireControl(c){
- c.dc.on('data',msg=>{
-  if(current!==c||!msg||typeof msg!=='object')return;
+ const dc=c.dc;
+ dc.on('data',msg=>{
+  if(current!==c||c.dc!==dc||!msg||typeof msg!=='object')return;
   switch(msg.type){
    case 'invite':
     if(c.direction!=='in'||c.phase!=='starting')return;
     c.name=lookup(c.id)?.name||((cleanName(msg.name)||'Sconosciuto')+' (non in rubrica)');c.suggestedName=cleanName(msg.name)||'Contatto';
-    showCall(c,'incoming','Chiamata in arrivo');ring();timeout(c,45000,'Chiamata persa.');break;
+    c.video=msg.video===true;showCall(c,'incoming',c.video?'Videochiamata in arrivo':'Chiamata in arrivo');ring();timeout(c,45000,'Chiamata persa.');break;
    case 'accepted':
     if(c.direction!=='out'||c.phase!=='ringing')return;
     showCall(c,'media','Risposta ricevuta. Connessione audio…');timeout(c,25000,'Connessione audio non riuscita.');
@@ -177,8 +198,8 @@ function wireControl(c){
    case 'end':finish(c,'Chiamata terminata dall’altra persona.');break;
   }
  });
- c.dc.on('close',()=>{if(current===c)finish(c,'Collegamento terminato.')});
- c.dc.on('error',()=>{if(current===c)finish(c,'Errore di connessione.')});
+ dc.on('close',()=>{if(current===c&&c.dc===dc){if(c.waking&&c.phase==='connecting')retryContact(c);else finish(c,'Collegamento terminato.')}});
+ dc.on('error',()=>{if(current===c&&c.dc===dc){if(c.waking&&c.phase==='connecting')retryContact(c);else finish(c,'Errore di connessione.')}});
 }
 $('accept').onclick=async()=>{
  const c=current;if(!c||c.phase!=='incoming')return;stopRing();unlockSound();
@@ -196,15 +217,18 @@ function wireMedia(c,m){
  c.media=m;
  m.on('stream',stream=>{
   if(current!==c)return;
-  $('remote').srcObject=stream;
+  const player=c.video?$('remoteVideo'):$('remote');player.srcObject=stream;
   if(c.phase!=='active'){clearTimeout(c.timer);c.started=Date.now();showCall(c,'active','In chiamata');$('clock').textContent='00:00';c.ticker=setInterval(()=>{const sec=Math.floor((Date.now()-c.started)/1000);$('clock').textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0')},1000)}
-  $('remote').play().catch(()=>{if(current===c)$('playAudio').hidden=false});
+  player.play().catch(()=>{if(current===c)$('playAudio').hidden=false});
  });
  m.on('close',()=>{if(current===c)finish(c,'Chiamata terminata.','end')});
  m.on('error',()=>{if(current===c)finish(c,'Errore nella connessione audio.','end')});
 }
-$('playAudio').onclick=()=>{$('remote').play().then(()=>{$('playAudio').hidden=true}).catch(()=>{})};
+$('playAudio').onclick=()=>{(current?.video?$('remoteVideo'):$('remote')).play().then(()=>{$('playAudio').hidden=true}).catch(()=>{})};
 $('mute').onclick=()=>{const c=current;if(!c||!c.stream)return;c.muted=!c.muted;c.stream.getAudioTracks().forEach(t=>t.enabled=!c.muted);$('mute').textContent=c.muted?'Microfono ON':'Microfono OFF';$('callStatus').textContent=c.muted?'Microfono disattivato':'In chiamata'};
+$('camera').onclick=()=>{const c=current;if(!c?.video||!c.stream)return;const tracks=c.stream.getVideoTracks();if(!tracks.length)return;const enabled=!tracks[0].enabled;tracks.forEach(t=>t.enabled=enabled);$('camera').textContent=enabled?'Video OFF':'Video ON'};
+function syncPush(){if(profile.name)window.PhonePush?.sync(profile,contacts).catch(()=>{})}
+$('pushBtn').onclick=async()=>{if(!profile.name){$('shareResult').textContent='Attiva prima il profilo.';return}try{$('shareResult').textContent=await window.PhonePush.enable(profile,contacts)}catch(e){$('shareResult').textContent=e.message||'Notifiche non disponibili.'}};
 window.addEventListener('pagehide',e=>{if(e.persisted)return;if(current)finish(current,'Chiamata terminata.','end');if(peer&&!peer.destroyed)peer.destroy()});
 window.addEventListener('pageshow',e=>{if(e.persisted&&profile.name&&!ready)connectPeer()});
 renderContacts();
