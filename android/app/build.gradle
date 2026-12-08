@@ -1,0 +1,14 @@
+plugins { id 'com.android.application' }
+android {
+ namespace 'it.giorgiosacchi.phone'
+ compileSdk 35
+ defaultConfig {
+  applicationId 'it.giorgiosacchi.phone'
+  minSdk 23
+  targetSdk 35
+  versionCode 3
+  versionName '3.0'
+ }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation platform('com.google.firebase:firebase-bom:33.7.0'); implementation 'com.google.firebase:firebase-messaging' }
