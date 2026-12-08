@@ -16,8 +16,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - run: |
+          test -d "$ANDROID_HOME/platforms/android-35" && test -d "$ANDROID_HOME/build-tools/35.0.0" || sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Check JavaScript syntax
+        run: |
+          node --check phone-config.js
+          node --check phone-push.js
+          node --check phone-sw.js
+          node --check functions/index.js
+          python3 -c 'import re; from pathlib import Path; s=Path("index.html").read_text(); Path("/tmp/phone-inline.js").write_text("\n".join(re.findall(r"<script>(.*?)</script>", s, re.S)))'
+          node --check /tmp/phone-inline.js
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
