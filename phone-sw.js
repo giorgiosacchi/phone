@@ -1,12 +1,27 @@
-importScripts('./phone-config.js');
-if(self.PHONE_FIREBASE?.projectId){
- importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js','https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js');
- const {vapidKey,region,androidAppId,...options}=self.PHONE_FIREBASE;
- firebase.initializeApp(options);
- firebase.messaging().onBackgroundMessage(payload=>{
-  const d=payload.data||{};
-  if(d.type!=='phone-call'||Date.now()>Number(d.expires))return;
-  return self.registration.showNotification(d.video==='1'?'Videochiamata in arrivo':'Chiamata in arrivo',{body:(d.name||'Contatto')+' · Tocca per aprire Phone',tag:'phone-call-'+d.from,data:{url:'./'},requireInteraction:true});
- });
-}
-self.addEventListener('notificationclick',event=>{event.notification.close();event.waitUntil((async()=>{const list=await clients.matchAll({type:'window',includeUncontrolled:true});const target=new URL('./',self.registration.scope).href;for(const c of list){if(c.url.startsWith(target)){await c.focus();return}}await clients.openWindow(target)})())});
+'use strict';
+const CACHE='gs-phone-pwa-2026-12-09-1';
+const BASE=new URL(self.registration.scope);
+const url=name=>new URL(name,BASE).href;
+const INDEX=url('index.html');
+const STATIC=['phone.webmanifest','phone-icon-192.png','phone-icon-512.png'].map(url);
+self.addEventListener('install',event=>{
+ event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll([INDEX,...STATIC].map(src=>new Request(src,{cache:'reload'})))).then(()=>self.skipWaiting()));
+});
+self.addEventListener('activate',event=>{
+ event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('gs-phone-pwa-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));
+});
+self.addEventListener('fetch',event=>{
+ const request=event.request;
+ if(request.method!=='GET')return;
+ const u=new URL(request.url);
+ if(u.origin!==BASE.origin)return;
+ const path=u.origin+u.pathname;
+ if(request.mode==='navigate'&&(path===BASE.href||path===INDEX)){
+  event.respondWith(fetch(request).then(async response=>{
+   if(response.ok){try{const cache=await caches.open(CACHE);await cache.put(INDEX,response.clone())}catch(error){}}
+   return response;
+  }).catch(async()=>await caches.match(INDEX)||new Response('Phone: serve Internet per aprire la pagina la prima volta.',{status:503,headers:{'Content-Type':'text/plain; charset=UTF-8'}})));
+ }else if(STATIC.includes(path)){
+  event.respondWith(caches.match(path).then(saved=>saved||fetch(request)));
+ }
+});
